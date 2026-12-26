@@ -73,4 +73,4 @@ Writes use a shared `X-Inventory-Key` configured through the environment; compar
 
 ## Intentional limitations
 
-There are no customer accounts, stock movement audit log, idempotency keys or production-grade identity provider. This API is a testable backend exercise, not a complete warehouse system.
+There are no customer accounts, stock movement audit log or production-grade identity provider. This API is a testable backend exercise, not a complete warehouse system.

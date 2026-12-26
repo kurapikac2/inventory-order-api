@@ -50,6 +50,17 @@ public sealed class PostgresReservationTests
             await using var verify = new InventoryDbContext(options);
             Assert.Equal(4, await verify.Products.Select(p => p.Reserved).SingleAsync());
             Assert.Equal(1, await verify.Orders.CountAsync());
+
+            async Task<int> Retry()
+            {
+                await using var db = new InventoryDbContext(options);
+                return (await new OrderService(db).CreateAsync([new(1, 1)], requestKey: "last")).Id;
+            }
+
+            var ids = await Task.WhenAll(Retry(), Retry());
+            Assert.Equal(ids[0], ids[1]);
+            Assert.Equal(2, await verify.Orders.CountAsync());
+            Assert.Equal(5, await verify.Products.Select(p => p.Reserved).SingleAsync());
         }
         finally
         {
