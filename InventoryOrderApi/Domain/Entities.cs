@@ -24,6 +24,8 @@ public enum OrderStatus { Reserved, Cancelled, Fulfilled }
 public sealed class Order
 {
     public int Id { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? RequestKey { get; set; }
     public OrderStatus Status { get; set; } = OrderStatus.Reserved;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public List<OrderLine> Lines { get; set; } = [];

@@ -89,14 +89,18 @@ app.MapPost("/products/{id:int}/stock-adjustments", async (int id, StockAdjustme
     catch (DomainException error) { return Results.Conflict(error.Message); }
 });
 
-app.MapPost("/orders", async (CreateOrder request, OrderService service, CancellationToken ct) =>
+app.MapPost("/orders", async (CreateOrder request, OrderService service, HttpRequest http, CancellationToken ct) =>
 {
+    var key = http.Headers["Idempotency-Key"].ToString();
+    if (http.Headers.ContainsKey("Idempotency-Key") &&
+        (key.Length is < 1 or > 128 || key.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_')))
+        return Results.BadRequest("Use 1–128 ASCII letters, digits, underscores or hyphens for Idempotency-Key.");
     if (request.Items is null || request.Items.Count is < 1 or > 100 ||
-        request.Items.Any(i => i.ProductId <= 0 || i.Quantity <= 0))
+        request.Items.Any(i => i is null || i.ProductId <= 0 || i.Quantity <= 0))
         return Results.BadRequest("Order needs 1–100 valid lines.");
     try
     {
-        var order = await service.CreateAsync(request.Items, ct);
+        var order = await service.CreateAsync(request.Items, ct, key.Length == 0 ? null : key);
         return Results.Created($"/orders/{order.Id}", new { order.Id, order.Status, order.CreatedAt, order.Lines });
     }
     catch (DomainException error) { return Results.Conflict(error.Message); }

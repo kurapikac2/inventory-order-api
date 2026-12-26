@@ -8,19 +8,44 @@ public sealed record OrderItemInput(int ProductId, int Quantity);
 
 public sealed class OrderService(InventoryDbContext db)
 {
-    public async Task<Order> CreateAsync(IEnumerable<OrderItemInput> items, CancellationToken ct = default)
+    public async Task<Order> CreateAsync(IEnumerable<OrderItemInput> items, CancellationToken ct = default,
+        string? requestKey = null)
     {
         var input = items.ToList();
         if (input.Count == 0 || input.Any(i => i.ProductId <= 0 || i.Quantity <= 0))
             throw new DomainException("An order requires products with positive quantities.");
 
         var lines = input.GroupBy(i => i.ProductId)
-            .Select(g => new OrderItemInput(g.Key, checked(g.Sum(i => (long)i.Quantity)) > int.MaxValue
-                ? throw new DomainException("Quantity is too large.") : (int)g.Sum(i => (long)i.Quantity)))
+            .Select(group =>
+            {
+                var quantity = group.Sum(item => (long)item.Quantity);
+                if (quantity > int.MaxValue) throw new DomainException("Quantity is too large.");
+                return new OrderItemInput(group.Key, (int)quantity);
+            })
             .OrderBy(i => i.ProductId).ToList();
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var order = new Order();
+        if (requestKey is not null)
+        {
+            // Serialize retries before checking stock. The lock ends with this transaction.
+            if (db.Database.IsNpgsql())
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock(hashtextextended({requestKey}, 0))", ct);
+
+            var existing = await db.Orders.AsNoTracking().Include(o => o.Lines)
+                .SingleOrDefaultAsync(o => o.RequestKey == requestKey, ct);
+            if (existing is not null)
+            {
+                var original = existing.Lines.OrderBy(l => l.ProductId)
+                    .Select(l => new OrderItemInput(l.ProductId, l.Quantity));
+                if (!original.SequenceEqual(lines))
+                    throw new DomainException("Idempotency key already used for different items.");
+                await transaction.CommitAsync(ct);
+                return existing;
+            }
+        }
+
+        var order = new Order { RequestKey = requestKey };
         foreach (var item in lines)
         {
             var product = await db.Products.AsNoTracking()

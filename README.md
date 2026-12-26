@@ -1,5 +1,10 @@
 # Inventory Order API
 
+[![CI](https://github.com/kurapikac2/inventory-order-api/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kurapikac2/inventory-order-api/actions/workflows/ci.yml) · [Architecture and data model](docs/CASE.md)
+
+**One order, even after a retry.** A client reserves four of five units and loses the response. Retrying with the same key returns the original order, leaving one unit available. A different key starts an independent attempt.
+
+
 A small ASP.NET Core API for stock reservations and order lifecycle rules. It uses PostgreSQL and Entity Framework Core. The focus is on preventing overselling and keeping multi-item orders consistent, rather than exposing a generic CRUD layer.
 
 
@@ -97,6 +102,6 @@ CI runs these commands with a PostgreSQL service. Unit tests cover `Stock`; SQLi
 ## Current limitations
 
 - A single write key protects mutations in this demo, but it does not provide user identities, roles, rotation, or an audit trail. Add those before public deployment.
-- It has no stock movement audit log, idempotency keys, or customer accounts.
+- It has no stock movement audit log or customer accounts.
 - Search uses simple text matching. Pagination is offset-based.
 - The local test environment has no Docker; Compose is checked in CI but has not been exercised on this Windows machine.

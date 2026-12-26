@@ -72,6 +72,34 @@ public sealed class ApiWorkflowTests : IDisposable
         Assert.Equal(0, after.GetProperty("items")[0].GetProperty("reserved").GetInt32());
     }
 
+    [Fact]
+    public async Task RetryUsesOriginalReservationAndRejectsChangedQuantity()
+    {
+        client.DefaultRequestHeaders.Add("X-Inventory-Key", Key);
+        (await client.PostAsJsonAsync("/categories", new { name = "Parts" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/products", new
+        {
+            categoryId = 1, sku = "A", name = "A", price = 1, onHand = 4,
+        })).EnsureSuccessStatusCode();
+
+        client.DefaultRequestHeaders.Add("Idempotency-Key", "order-42");
+        var item = new { productId = 1, quantity = 2 };
+        var first = await client.PostAsJsonAsync("/orders", new { items = new[] { item, item } });
+        var retry = await client.PostAsJsonAsync("/orders", new
+        {
+            items = new[] { new { productId = 1, quantity = 4 } },
+        });
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(first.Headers.Location, retry.Headers.Location);
+        Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
+        Assert.DoesNotContain("order-42", await retry.Content.ReadAsStringAsync());
+        var changed = await client.PostAsJsonAsync("/orders", new { items = new[] { item } });
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+        client.DefaultRequestHeaders.Add("Idempotency-Key", "second");
+        var invalid = await client.PostAsJsonAsync("/orders", new { items = new[] { item } });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
     public void Dispose()
     {
         client.Dispose();
